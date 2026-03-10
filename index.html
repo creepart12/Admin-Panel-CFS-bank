@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>CFS-Bank Admin Panel</title>
+<style>
+:root{
+  --bg:#f4f7fb; --card:#ffffff;
+  --brand:#0f3a63; --accent:#1e6fb6;
+  --muted:#6b7280; --danger:#c23b3b; --ok:#0b8a2e;
+  --pending:#d6b3ff;
+}
+*{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial}
+body{margin:0;background:var(--bg);color:#0b1220}
+header{background:linear-gradient(90deg,var(--brand),var(--accent));color:#fff;padding:18px 20px;box-shadow:0 6px 20px rgba(8,15,30,0.08)}
+header h1{margin:0;font-size:18px}
+.wrap{max-width:1200px;margin:20px auto;padding:14px}
+.grid{display:grid;grid-template-columns:320px 1fr;gap:18px}
+@media(max-width:920px){ .grid{grid-template-columns:1fr} }
+.card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 8px 24px rgba(10,20,40,0.04)}
+label{display:block;color:var(--muted);font-size:13px;margin-top:10px}
+input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #e6edf6;margin-top:8px;font-size:14px}
+button{background:var(--accent);color:#fff;border:none;padding:10px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+.btn-ghost{background:transparent;border:1px solid #e6edf6;color:#16345a;padding:9px 12px}
+.btn-danger{background:var(--danger);color:#fff}
+.small{font-size:13px;color:var(--muted)}
+.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+<div style="max-width:1200px;margin:0 auto;display:flex;align-items:center;justify-content:space-between">
+<h1>CFS-Bank — Admin Panel</h1>
+<div class="small">Sichere Admin-Oberfläche</div>
+</div>
+</header>
+
+<main class="wrap">
+<div class="grid">
+  <!-- Linke Spalte: Login / Suche -->
+  <aside class="card">
+    <div id="loginBox">
+      <h3 style="margin:0">Admin Login</h3>
+      <div class="muted small">Melde dich mit Admin-Account an.</div>
+      <label for="adminUser">Benutzername</label>
+      <input id="adminUser" type="text" autocomplete="username" />
+      <label for="adminPass">Passwort</label>
+      <input id="adminPass" type="password" autocomplete="current-password" />
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="adminLoginBtn">Einloggen</button>
+        <button id="adminClearBtn" class="btn-ghost">Leeren</button>
+      </div>
+      <div id="loginMsg" class="muted" style="margin-top:10px"></div>
+    </div>
+
+    <div id="adminControls" style="display:none;margin-top:12px">
+      <h4 style="margin:0 0 8px 0">Schnellzugriff</h4>
+      <label for="searchInput">Suche (Konto / Shop / Tx-ID)</label>
+      <input id="searchInput" placeholder="z. B. 1001 oder Shopname oder 42" />
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="searchBtn">Suchen</button>
+        <button id="clearSearch" class="btn-ghost">Zurücksetzen</button>
+      </div>
+      <div id="accountInfo" style="margin-top:12px"></div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button id="refreshBtn">Aktualisieren</button>
+        <button id="logoutBtn" class="btn-ghost">Abmelden</button>
+      </div>
+    </div>
+  </aside>
+  <!-- Rechte Spalte: Transaktionen -->
+  <section>
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>
+          <h2 style="margin:0">Transaktionen verwalten</h2>
+          <div class="muted small">Prüfe Pending → Approve / Reject. Details anzeigen.</div>
+        </div>
+        <div class="row">
+          <select id="viewSelect">
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">Alle</option>
+          </select>
+          <button id="refreshTable" class="btn-ghost">Neu laden</button>
+        </div>
+      </div>
+
+      <div style="overflow:auto;margin-top:12px">
+        <table id="txTable">
+          <thead>
+            <tr>
+              <th>ID</th><th>Erstellt</th><th>Shop</th><th>Konto</th><th>Betrag</th><th>Status</th><th>Aktionen</th>
+            </tr>
+          </thead>
+          <tbody id="txBody"><tr><td colspan="7" class="small">Bitte einloggen...</td></tr></tbody>
+        </table>
+      </div>
+
+      <div id="txDetails" class="details" style="display:none">
+        <h4 id="detailsTitle">Transaktion</h4>
+        <div id="detailsContent"></div>
+        <div style="margin-top:10px" class="actions">
+          <button id="approveBtn">Approve</button>
+          <button id="rejectBtn" class="btn-ghost">Reject</button>
+          <button id="closeDetails" class="btn-ghost">Schließen</button>
+        </div>
+      </div>
+    </div>
+    <footer class="muted">CFS-Bank Admin — Testumgebung</footer>
+  </section>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js/dist/umd/supabase.min.js"></script>
+<script>
+// --- Supabase Konfiguration ---
+// WICHTIG: Hier den Service Role Key einsetzen, NICHT den anon Key
+const SUPABASE_URL = "https://urgciggvwrzyzwscmxlq.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVyZ2NpZ2d2d3J6eXp3c2NteGxxIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3MzA4ODM1MiwiZXhwIjoyMDg4NjY0MzUyfQ.zWNi9L-pWXwD4GZDWksk3sTlBOnjza-4Ak-Fzsaydes"; // <-- ersetzen!
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// --- DOM Elemente ---
+const adminUser = document.getElementById('adminUser');
+const adminPass = document.getElementById('adminPass');
+const adminLoginBtn = document.getElementById('adminLoginBtn');
+const adminClearBtn = document.getElementById('adminClearBtn');
+const loginMsg = document.getElementById('loginMsg');
+const loginBox = document.getElementById('loginBox');
+const adminControls = document.getElementById('adminControls');
+const viewSelect = document.getElementById('viewSelect');
+const txBody = document.getElementById('txBody');
+const txDetails = document.getElementById('txDetails');
+const detailsTitle = document.getElementById('detailsTitle');
+const detailsContent = document.getElementById('detailsContent');
+const approveBtn = document.getElementById('approveBtn');
+const rejectBtn = document.getElementById('rejectBtn');
+const closeDetails = document.getElementById('closeDetails');
+
+let currentAdmin = null;
+let selectedTx = null;
+
+// --- Hilfsfunktionen ---
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showLoginMessage(text, isErr = true) {
+  loginMsg.style.color = isErr ? 'red' : 'green';
+  loginMsg.textContent = text;
+}
+
+function clearLoginMessage() { loginMsg.textContent = ''; }
+
+// --- Admin Login ---
+adminLoginBtn.addEventListener('click', async () => {
+  clearLoginMessage();
+  const u = adminUser.value.trim();
+  const p = adminPass.value.trim();
+  if (!u || !p) { showLoginMessage('Bitte Benutzername und Passwort eingeben.'); return; }
+
+  try {
+    const { data, error } = await supabaseClient
+      .from('admins')
+      .select('id, username, password')
+      .eq('username', u)
+      .maybeSingle();
+
+    if (error) { console.error(error); showLoginMessage('DB-Fehler beim Login.'); return; }
+    if (!data || String(data.password) !== p) { showLoginMessage('Zugangsdaten falsch.'); return; }
+
+    currentAdmin = { id: data.id, username: data.username };
+    loginBox.style.display = 'none';
+    adminControls.style.display = 'block';
+    showLoginMessage('Eingeloggt als ' + currentAdmin.username, false);
+
+    await loadTransactions();
+  } catch (e) { console.error(e); showLoginMessage('Unerwarteter Fehler beim Login.'); }
+});
+
+adminClearBtn.addEventListener('click', () => { adminUser.value = ''; adminPass.value = ''; clearLoginMessage(); adminUser.focus(); });
+
+// --- Logout ---
+function logout() {
+  currentAdmin = null;
+  loginBox.style.display = 'block';
+  adminControls.style.display = 'none';
+  txBody.innerHTML = '<tr><td colspan="7">Bitte einloggen...</td></tr>';
+  txDetails.style.display = 'none';
+  clearLoginMessage();
+}
+
+// --- Transaktionen laden ---
+async function loadTransactions(filters = {}) {
+  if (!currentAdmin) return;
+  txBody.innerHTML = '<tr><td colspan="7">Lade …</td></tr>';
+  const view = viewSelect.value || 'pending';
+  let query = supabaseClient.from('transactions')
+    .select('id, created_at, Konto, Shopname, Amount, status')
+    .order('created_at', { ascending: false }).limit(500);
+
+  if (filters.txId) query = query.eq('id', filters.txId);
+  if (filters.konto) query = query.eq('Konto', filters.konto);
+  if (filters.shop) query = query.ilike('Shopname', `%${filters.shop}%`);
+
+  if (view === 'pending') query = query.eq('status', 'pending');
+  if (view === 'approved') query = query.eq('status', 'approved');
+  if (view === 'rejected') query = query.eq('status', 'rejected');
+
+  try {
+    const { data, error } = await query;
+    if (error) { console.error(error); txBody.innerHTML = '<tr><td colspan="7">Fehler beim Laden</td></tr>'; return; }
+    if (!data || data.length === 0) { txBody.innerHTML = '<tr><td colspan="7">Keine Transaktionen gefunden.</td></tr>'; return; }
+
+    txBody.innerHTML = '';
+    for (const t of data) {
+      const date = t.created_at ? new Date(t.created_at).toLocaleString() : '';
+      const st = String(t.status ?? 'pending').toLowerCase();
+      let pill = `<span class="status-pill status-pending">pending</span>`;
+      if (st === 'approved') pill = `<span class="status-pill status-approved">approved</span>`;
+      if (st === 'rejected') pill = `<span class="status-pill status-rejected">rejected</span>`;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(String(t.id))}</td>
+        <td>${escapeHtml(date)}</td>
+        <td>${escapeHtml(t.Shopname ?? '')}</td>
+        <td>${escapeHtml(String(t.Konto ?? ''))}</td>
+        <td>${escapeHtml(String(t.Amount ?? ''))} €</td>
+        <td>${pill}</td>
+        <td><button data-id="${t.id}" class="viewBtn">Ansehen</button></td>`;
+      txBody.appendChild(tr);
+      tr.querySelector('.viewBtn').addEventListener('click', () => showDetails(t));
+    }
+  } catch (e) { console.error(e); txBody.innerHTML = '<tr><td colspan="7">Unerwarteter Fehler beim Laden</td></tr>'; }
+}
+
+// --- Details anzeigen ---
+async function showDetails(tx) {
+  selectedTx = tx;
+  txDetails.style.display = 'block';
+  detailsTitle.textContent = `Transaktion #${tx.id}`;
+
+  try {
+    const { data: acc } = await supabaseClient.from('accounts')
+      .select('Name, Konto, Geld')
+      .eq('Konto', tx.Konto)
+      .maybeSingle();
+
+    let accHtml = acc ? `<div><strong>Kunde:</strong> ${escapeHtml(acc.Name ?? '')} (Konto ${escapeHtml(String(acc.Konto))})</div>
+      <div>Guthaben: ${escapeHtml(String(acc.Geld ?? 0))} €</div>` : `<div>Konto nicht gefunden</div>`;
+
+    const date = tx.created_at ? new Date(tx.created_at).toLocaleString() : '';
+    const status = tx.status ?? 'pending';
+    detailsContent.innerHTML = `${accHtml}<div><strong>Shop:</strong> ${escapeHtml(tx.Shopname ?? '')}</div>
+      <div><strong>Betrag:</strong> ${escapeHtml(String(tx.Amount))} €</div>
+      <div><strong>Status:</strong> ${escapeHtml(status)}</div>
+      <div><strong>Erstellt:</strong> ${escapeHtml(date)}</div>`;
+
+    approveBtn.disabled = (String(status).toLowerCase() === 'approved');
+    rejectBtn.disabled = (String(status).toLowerCase() === 'rejected');
+
+  } catch (e) { console.error(e); detailsContent.innerHTML = 'Fehler beim Laden der Details.'; }
+}
+
+// --- Approve / Reject ---
+approveBtn.addEventListener('click', async () => {
+  if (!selectedTx) return;
+  if (!confirm(`Transaktion #${selectedTx.id} genehmigen?`)) return;
+
+  try {
+    const { data: txFresh } = await supabaseClient.from('transactions')
+      .select('id, Konto, Amount, status')
+      .eq('id', selectedTx.id)
+      .maybeSingle();
+    if (!txFresh) return alert('Transaktion nicht gefunden');
+
+    const { data: acc } = await supabaseClient.from('accounts')
+      .select('Konto, Geld')
+      .eq('Konto', txFresh.Konto)
+      .maybeSingle();
+    if (!acc) return alert('Konto nicht gefunden');
+    if ((acc.Geld ?? 0) < Number(txFresh.Amount)) return alert('Nicht genügend Guthaben');
+
+    const newBalance = (acc.Geld ?? 0) - Number(txFresh.Amount);
+    const { error: updAccErr } = await supabaseClient.from('accounts').update({ Geld: newBalance }).eq('Konto', acc.Konto);
+    if (updAccErr) return alert('Fehler beim Abbuchen');
+
+    const { error: updTxErr } = await supabaseClient.from('transactions').update({ status: 'approved' }).eq('id', txFresh.id);
+    if (updTxErr) {
+      await supabaseClient.from('accounts').update({ Geld: acc.Geld }).eq('Konto', acc.Konto);
+      return alert('Fehler beim Aktualisieren, Abbuchung rückgängig');
+    }
+
+    alert('Transaktion genehmigt und Konto belastet.');
+    await loadTransactions();
+    txDetails.style.display = 'none';
+
+  } catch (e) { console.error(e); alert('Fehler bei Genehmigung'); }
+});
+
+rejectBtn.addEventListener('click', async () => {
+  if (!selectedTx) return;
+  if (!confirm(`Transaktion #${selectedTx.id} ablehnen?`)) return;
+
+  try {
+    const { error } = await supabaseClient.from('transactions').update({ status: 'rejected' }).eq('id', selectedTx.id);
+    if (error) return alert('Fehler beim Ablehnen');
+    alert('Transaktion abgelehnt.');
+    await loadTransactions();
+    txDetails.style.display = 'none';
+  } catch (e) { console.error(e); alert('Fehler beim Ablehnen'); }
+});
+
+closeDetails.addEventListener('click', () => { txDetails.style.display = 'none'; selectedTx = null; });
+</script>
